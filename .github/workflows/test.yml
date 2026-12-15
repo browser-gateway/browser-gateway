@@ -54,6 +54,14 @@ jobs:
         with:
           node-version: 22
 
+      - name: Install gateway dependencies
+        working-directory: .
+        run: npm ci
+
+      - name: Build gateway
+        working-directory: .
+        run: npm run build
+
       - name: Install dependencies
         run: npm ci
 
