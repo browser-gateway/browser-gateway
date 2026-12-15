@@ -172,6 +172,44 @@ describe("H1: drain() awaits in-flight commits before resolving", () => {
   });
 });
 
+describe("drain() waits for saves handed over already captured", () => {
+  it("returns only after a captured profile has reached the store", async () => {
+    const slowPut = store.putRaw.bind(store);
+    store.putRaw = async (id, blob) => {
+      await new Promise((r) => setTimeout(r, 300));
+      await slowPut(id, blob);
+    };
+    const acquired = await lifecycle.acquire("p-captured");
+
+    void lifecycle.commitCaptured(acquired, { cookies: COOKIES, storage: {}, indexeddb: [] });
+    expect(lifecycle.pendingCommitCount()).toBe(1);
+    await lifecycle.drain(5_000);
+
+    expect(store.blobs.has("p-captured")).toBe(true);
+    expect(store.locked.has("p-captured")).toBe(false);
+    expect(lifecycle.pendingCommitCount()).toBe(0);
+  });
+
+  it("returns only after tracked work that saves later has finished", async () => {
+    const acquired = await lifecycle.acquire("p-tracked");
+    const fetchThenSave = new Promise<void>((r) => setTimeout(r, 300)).then(() =>
+      lifecycle.commitCaptured(acquired, { cookies: COOKIES, storage: {}, indexeddb: [] }),
+    );
+
+    void lifecycle.track(fetchThenSave);
+    await lifecycle.drain(5_000);
+
+    expect(store.blobs.has("p-tracked")).toBe(true);
+  });
+
+  it("stops waiting for tracked work that fails", async () => {
+    const failing = lifecycle.track(Promise.reject(new Error("pick-up failed")));
+    await expect(failing).rejects.toThrow("pick-up failed");
+    await lifecycle.drain(1_000);
+    expect(lifecycle.pendingCommitCount()).toBe(0);
+  });
+});
+
 describe("M2: capturing 0 cookies preserves previous state and logs WARN", () => {
   it("when previous state had cookies and capture returns empty, previous state is preserved", async () => {
     // Step 1: save a profile with one cookie (simulating prior session)

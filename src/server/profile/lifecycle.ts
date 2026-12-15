@@ -239,10 +239,14 @@ export class ProfileLifecycle {
    * runs on one WS connection per provider.
    */
   async commit(acquired: AcquiredProfile, providerWsUrl: string, client?: WsCDPClient): Promise<void> {
-    const promise = this.runCommit(acquired, providerWsUrl, client);
-    this.pendingCommits.add(promise);
-    promise.finally(() => this.pendingCommits.delete(promise));
-    return promise;
+    return this.track(this.runCommit(acquired, providerWsUrl, client));
+  }
+
+  /** Registers save work so {@link drain} waits for it before the process exits. */
+  track(work: Promise<void>): Promise<void> {
+    this.pendingCommits.add(work);
+    work.finally(() => this.pendingCommits.delete(work)).catch(() => undefined);
+    return work;
   }
 
   /** Encrypts a profile with the current DEK and writes it to the store. No-op if the DEK is missing. */
@@ -385,7 +389,14 @@ export class ProfileLifecycle {
    * remotely, so there is no CDP work here. Preserves previous state if the
    * capture came back empty. Always releases the lock.
    */
-  async commitCaptured(
+  commitCaptured(
+    acquired: AcquiredProfile,
+    captured: { cookies: CdpCookie[]; storage: Record<string, OriginStorage>; indexeddb: BrowserserveFile[] },
+  ): Promise<void> {
+    return this.track(this.storeCaptured(acquired, captured));
+  }
+
+  private async storeCaptured(
     acquired: AcquiredProfile,
     captured: { cookies: CdpCookie[]; storage: Record<string, OriginStorage>; indexeddb: BrowserserveFile[] },
   ): Promise<void> {
