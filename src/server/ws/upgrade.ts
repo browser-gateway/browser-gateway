@@ -156,7 +156,7 @@ function pickUpBrowserserveProfile(
   logger: Logger,
 ): void {
   const { base, authToken } = browserserveHttp(resolvedUrl);
-  pickUpProfile(base, authToken, token)
+  const pickUp = pickUpProfile(base, authToken, token)
     .then((captured) =>
       captured
         ? profileLifecycle.commitCaptured(acquired, fromBrowserservePayload(captured))
@@ -167,8 +167,9 @@ function pickUpBrowserserveProfile(
         { profileId: acquired.profileId, error: err instanceof Error ? err.message : String(err) },
         "browserserve profile pick-up failed",
       );
-      profileLifecycle.release(acquired).catch(() => undefined);
+      return profileLifecycle.release(acquired).catch(() => undefined);
     });
+  void profileLifecycle.track(pickUp);
 }
 
 function respondError(socket: Duplex, status: number, body: Record<string, unknown>): void {
