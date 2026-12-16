@@ -217,7 +217,7 @@ describe.skipIf(!chromePath)("live view against a real Chrome", () => {
   let chrome: RealChrome;
   beforeAll(async () => {
     chrome = await startRealChrome({
-      "/one": "<html><body><h1 id=t>one</h1><script>let n=0;setInterval(()=>{document.getElementById('t').textContent='one '+(n++)},100)</script></body></html>",
+      "/one": "<html><body><h1>one</h1></body></html>",
       "/two": "<html><body style='background:#00a'><h1>two</h1></body></html>",
     });
   }, 60_000);

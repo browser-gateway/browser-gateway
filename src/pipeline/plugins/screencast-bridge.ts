@@ -28,6 +28,9 @@ const PAGE_SIZE_EXPRESSION =
   "visualViewport?[Math.round(visualViewport.width),Math.round(visualViewport.height)]:[innerWidth,innerHeight]";
 const PAGE_SIZE_SLACK_PX = 24;
 
+// A busy or backgrounded headless renderer may never paint a still page after load, so the screencast sends nothing.
+const STILL_PAGE_FRAME_MS = 1000;
+
 const DEFAULTS = {
   format: "jpeg" as const,
   quality: 60,
@@ -104,6 +107,7 @@ export class ScreencastBridgePlugin implements CdpPlugin {
   private framesDropped = 0;
   private lastMeta: { deviceWidth: number; deviceHeight: number; scrollX: number; scrollY: number } | null = null;
   private expireTimer: ReturnType<typeof setTimeout> | null = null;
+  private stillFrameTimer: ReturnType<typeof setTimeout> | null = null;
   private warnTimer: ReturnType<typeof setTimeout> | null = null;
   private viewerAttached = false;
   private lastTopUrl: string | null = null;
@@ -205,6 +209,7 @@ export class ScreencastBridgePlugin implements CdpPlugin {
 
     if (msg.method === "Page.loadEventFired" && msg.sessionId === this.cdpSessionId) {
       this.pageLoading = false;
+      this.scheduleStillFrame(state);
     }
 
     if (msg.method === "Page.frameNavigated" && msg.sessionId === this.cdpSessionId) {
@@ -238,6 +243,7 @@ export class ScreencastBridgePlugin implements CdpPlugin {
     this.closed = true;
     if (this.expireTimer) { clearTimeout(this.expireTimer); this.expireTimer = null; }
     if (this.warnTimer) { clearTimeout(this.warnTimer); this.warnTimer = null; }
+    if (this.stillFrameTimer) { clearTimeout(this.stillFrameTimer); this.stillFrameTimer = null; }
     this.loginWatchUntil = 0;
 
     if (this.cdpSessionId) {
@@ -410,6 +416,29 @@ export class ScreencastBridgePlugin implements CdpPlugin {
 
     this.maybeSendFrameMeta(p.metadata);
     this.forwardFrame(p.data);
+  }
+
+  private scheduleStillFrame(state: SessionState): void {
+    if (this.stillFrameTimer) clearTimeout(this.stillFrameTimer);
+    const framesAtLoad = this.framesSent + this.framesDropped;
+    this.stillFrameTimer = setTimeout(() => {
+      this.stillFrameTimer = null;
+      if (this.closed || !this.cdpSessionId || this.framesSent + this.framesDropped > framesAtLoad) return;
+      void this.sendStillFrame(state);
+    }, STILL_PAGE_FRAME_MS);
+  }
+
+  private async sendStillFrame(state: SessionState): Promise<void> {
+    const shot = await state.sendInternal<{ data?: string }>(
+      "Page.captureScreenshot",
+      { format: this.opts.format, ...(this.opts.format === "jpeg" ? { quality: this.opts.quality } : {}) },
+      this.cdpSessionId ?? undefined,
+    ).catch(() => undefined);
+    if (!shot?.data || this.closed) return;
+    if (!this.lastMeta) {
+      this.maybeSendFrameMeta({ deviceWidth: this.opts.viewportWidth, deviceHeight: this.opts.viewportHeight });
+    }
+    this.forwardFrame(shot.data);
   }
 
   private maybeSendFrameMeta(metadata: FrameMetadata): void {

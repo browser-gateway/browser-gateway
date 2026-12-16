@@ -520,3 +520,98 @@ describe("ScreencastBridgePlugin input before setup finishes", () => {
     expect(state.log).toContain("Page.reload");
   });
 });
+
+describe("ScreencastBridgePlugin still page picture", () => {
+  const loaded: CdpMessage = { method: "Page.loadEventFired", sessionId: "s1", params: {} };
+  const frame: CdpMessage = { method: "Page.screencastFrame", sessionId: "s1", params: { data: "AQID", sessionId: 1, metadata: { deviceWidth: 800, deviceHeight: 600 } } };
+
+  class ShotState extends FakeState {
+    shotParams: unknown[] = [];
+    override async sendInternal<T>(method: string, params?: Record<string, unknown>): Promise<T> {
+      if (method === "Page.captureScreenshot") {
+        this.log.push(method);
+        this.shotParams.push(params);
+        return { data: "BAUG" } as T;
+      }
+      return super.sendInternal<T>(method);
+    }
+  }
+
+  async function start(opts: Partial<ConstructorParameters<typeof ScreencastBridgePlugin>[0]> = {}) {
+    vi.useFakeTimers();
+    const viewer = new FakeViewer();
+    const state = new ShotState();
+    const bridge = new ScreencastBridgePlugin({ viewer, ...opts });
+    await bridge.onSessionStart(state);
+    bridge.onSessionReady(state);
+    const binary = () => viewer.sent.filter((d) => typeof d !== "string");
+    const control = () => viewer.sent.filter((d): d is string => typeof d === "string").map((d) => JSON.parse(d));
+    return { viewer, state, bridge, binary, control };
+  }
+
+  afterEach(() => { vi.useRealTimers(); });
+
+  it("sends one screenshot when a loaded page streams no picture", async () => {
+    const { state, bridge, binary, control } = await start({ quality: 70 });
+    bridge.onEvent(loaded, state);
+    await vi.advanceTimersByTimeAsync(999);
+    expect(state.log).not.toContain("Page.captureScreenshot");
+    await vi.advanceTimersByTimeAsync(1);
+    expect(state.shotParams).toEqual([{ format: "jpeg", quality: 70 }]);
+    expect(binary()).toEqual([new Uint8Array([4, 5, 6])]);
+    expect(control()).toContainEqual({ type: "frameMeta", deviceWidth: 1280, deviceHeight: 720, scrollX: 0, scrollY: 0 });
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(state.shotParams).toHaveLength(1);
+  });
+
+  it("asks for a png without a quality when the stream is png", async () => {
+    const { state, bridge } = await start({ format: "png" });
+    bridge.onEvent(loaded, state);
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(state.shotParams).toEqual([{ format: "png" }]);
+  });
+
+  it("takes no screenshot when the stream sent a picture after load", async () => {
+    const { state, bridge, binary } = await start();
+    bridge.onEvent(loaded, state);
+    bridge.onEvent(frame, state);
+    await vi.advanceTimersByTimeAsync(2000);
+    expect(state.log).not.toContain("Page.captureScreenshot");
+    expect(binary()).toHaveLength(1);
+  });
+
+  it("keeps the stream's own frame size instead of the requested one", async () => {
+    const { state, bridge, control } = await start();
+    bridge.onEvent(frame, state);
+    bridge.onEvent(loaded, state);
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(state.log).toContain("Page.captureScreenshot");
+    expect(control().filter((m) => m.type === "frameMeta")).toEqual([{ type: "frameMeta", deviceWidth: 800, deviceHeight: 600, scrollX: 0, scrollY: 0 }]);
+  });
+
+  it("waits for the last of several loads", async () => {
+    const { state, bridge } = await start();
+    bridge.onEvent(loaded, state);
+    await vi.advanceTimersByTimeAsync(600);
+    bridge.onEvent(loaded, state);
+    await vi.advanceTimersByTimeAsync(600);
+    expect(state.log).not.toContain("Page.captureScreenshot");
+    await vi.advanceTimersByTimeAsync(400);
+    expect(state.shotParams).toHaveLength(1);
+  });
+
+  it("takes no screenshot after the session ends", async () => {
+    const { state, bridge } = await start();
+    bridge.onEvent(loaded, state);
+    await bridge.onSessionEnd(state, "viewer-closed");
+    await vi.advanceTimersByTimeAsync(2000);
+    expect(state.log).not.toContain("Page.captureScreenshot");
+  });
+
+  it("ignores loads in other pages", async () => {
+    const { state, bridge } = await start();
+    bridge.onEvent({ ...loaded, sessionId: "other" }, state);
+    await vi.advanceTimersByTimeAsync(2000);
+    expect(state.log).not.toContain("Page.captureScreenshot");
+  });
+});
