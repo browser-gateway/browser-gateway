@@ -1,7 +1,7 @@
 {
   "name": "browser-gateway",
   "description": "Real browsers for coding agents: read and screenshot pages that web fetch cannot, through BrowserGateway.",
-  "owner": { "name": "Monostellar Limited", "url": "https://browsergateway.com" },
+  "owner": { "name": "Browser Gateway Ltd", "url": "https://browsergateway.com" },
   "plugins": [
     {
       "name": "browser-gateway",

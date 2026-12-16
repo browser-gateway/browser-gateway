@@ -30,8 +30,8 @@
     "email": "hello@browsergateway.com"
   },
   "license": "MIT",
-  "author": "Monostellar Limited (https://monostellar.com)",
-  "funding": "https://monostellar.com",
+  "author": "Browser Gateway Ltd (https://browsergateway.com)",
+  "funding": "https://browsergateway.com",
   "type": "module",
   "main": "dist/server/index.js",
   "types": "dist/server/index.d.ts",
