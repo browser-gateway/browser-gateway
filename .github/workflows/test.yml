@@ -71,6 +71,10 @@ jobs:
       - name: Build
         run: npm run build
 
+      - name: Dashboard in a real browser
+        working-directory: .
+        run: npx vitest run tests/dashboard
+
   suite:
     name: tests (node ${{ matrix.node }})
     runs-on: ubuntu-latest
