@@ -6,7 +6,7 @@
  * Intended for alternate hosts — Cloudflare Workers, Bun, Deno — where the
  * OSS `Gateway` class (Node timers + EventEmitter) doesn't fit but the
  * selection LOGIC does. Consumers supply their own `ProviderStore` adapter
- * over their state store (D1, KV, Postgres, memory, etc.), hydrate
+ * over their state store (a database, key-value store or memory), hydrate
  * `ProviderState` per request, and drive `ProviderSelector` + `CooldownTracker`
  * with the same semantics as the OSS gateway.
  *

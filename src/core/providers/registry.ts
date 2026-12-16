@@ -7,7 +7,7 @@ import {
 /**
  * Read-only view of provider state that the selector needs. Any store —
  * the built-in in-memory ProviderRegistry, or an adapter over an external
- * store (D1, KV, Postgres) — can satisfy this by producing hydrated
+ * store (a database or key-value store) can satisfy this by producing hydrated
  * ProviderState objects.
  */
 export interface ProviderStore {
