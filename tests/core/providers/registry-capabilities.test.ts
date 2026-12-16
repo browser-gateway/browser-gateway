@@ -72,6 +72,29 @@ describe("ProviderRegistry — capability lifecycle", () => {
     expect(reg.getCapabilityRecord("p1")?.status).toBe("ready");
   });
 
+  it("awaitProbe() resolves once the in-flight probe has classified the provider", async () => {
+    const reg = new ProviderRegistry();
+    reg.register("p1", cfg(probe.url));
+    await reg.awaitProbe("p1", 5_000);
+    expect(reg.getCapabilityRecord("p1")?.status).toBe("ready");
+  });
+
+  it("awaitProbe() gives up at its deadline while the probe is still running", async () => {
+    const reg = new ProviderRegistry();
+    reg.register("p1", cfg(probe.url));
+    await reg.awaitProbe("p1", 0);
+    expect(reg.getCapabilityRecord("p1")?.status).toBe("probing");
+    await reg.probe("p1");
+  });
+
+  it("awaitProbe() returns at once when no probe is running or the provider is unknown", async () => {
+    const reg = new ProviderRegistry();
+    reg.register("p1", cfg(probe.url), { autoProbe: false });
+    await reg.awaitProbe("p1", 5_000);
+    await reg.awaitProbe("missing", 5_000);
+    expect(reg.getCapabilityRecord("p1")?.status).toBe("pending");
+  });
+
   it("concurrent probe() calls coalesce — only one CDP roundtrip even with three callers", async () => {
     const reg = new ProviderRegistry();
     reg.register("p1", cfg(probe.url), { autoProbe: false });

@@ -303,6 +303,7 @@ export class ProviderRegistry implements ProviderStore {
     awaitInitialProbes(opts?: {
         maxWaitMs?: number;
     }): Promise<void>;
+    awaitProbe(id: string, maxWaitMs: number): Promise<void>;
     disable(id: string, config: ProviderConfig): void;
     enable(id: string, config: ProviderConfig): void;
     // (undocumented)
