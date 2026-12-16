@@ -46,6 +46,9 @@ interface MockCdpProvider {
   resetCallLog: () => void;
 }
 
+// Slow to identify itself, so the first profile connect arrives before the gateway knows the provider kind.
+const IDENTIFY_DELAY_MS = 2_500;
+
 async function createMockCdpProvider(port: number): Promise<MockCdpProvider> {
   const server = createServer();
   const wss = new WebSocketServer({ server, path: "/devtools/browser/test" });
@@ -98,14 +101,13 @@ async function createMockCdpProvider(port: number): Promise<MockCdpProvider> {
   server.on("request", (req: IncomingMessage, res) => {
     if (req.url === "/json/version") {
       res.writeHead(200, { "Content-Type": "application/json" });
-      res.end(
-        JSON.stringify({
-          Browser: "MockCDP/1.0",
-          "Protocol-Version": "1.3",
-          "Browserserve-Version": "test-1.0",
-          webSocketDebuggerUrl: `ws://127.0.0.1:${port}/devtools/browser/test`,
-        }),
-      );
+      const body = JSON.stringify({
+        Browser: "MockCDP/1.0",
+        "Protocol-Version": "1.3",
+        "Browserserve-Version": "test-1.0",
+        webSocketDebuggerUrl: `ws://127.0.0.1:${port}/devtools/browser/test`,
+      });
+      setTimeout(() => res.end(body), IDENTIFY_DELAY_MS);
       return;
     }
     res.writeHead(404).end();

@@ -43,6 +43,7 @@ import { resolveRequestedProxy, type RequestedProxy } from "./proxy-request.js";
 /** How long to wait for a held profile lock to release before returning 409. */
 const PROFILE_LOCK_WAIT_MS = 15_000;
 const PROFILE_LOCK_POLL_MS = 500;
+const PROVIDER_PROBE_WAIT_MS = 5_000;
 
 function extractBearerToken(header: string | undefined): string | undefined {
   if (!header) return undefined;
@@ -424,6 +425,7 @@ export function createWebSocketHandler(
         // browserserve gets the profile out-of-band via HTTP drop-off;
         // that keeps the byte-pipe. External providers with a profile use
         // ProfilePlugin. session_record adds ScreencastCapturePlugin.
+        if (acquired) await gateway.registry.awaitProbe(provider.id, PROVIDER_PROBE_WAIT_MS);
         const freshBrowser = provider.detectedKind === "browserserve";
         const isBrowserserveProfile = acquired !== null && freshBrowser && requestedProxy === null;
         const plugins = buildPluginList({

@@ -144,6 +144,18 @@ export class ProviderRegistry implements ProviderStore {
     if (typeof timer.unref === "function") timer.unref();
   }
 
+  /** Waits for this provider's in-flight capability probe, at most `maxWaitMs`. */
+  async awaitProbe(id: string, maxWaitMs: number): Promise<void> {
+    const inflight = this.inflightProbes.get(id);
+    if (!inflight) return;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const deadline = new Promise<void>((resolve) => {
+      timer = setTimeout(resolve, maxWaitMs);
+    });
+    await Promise.race([inflight, deadline]);
+    clearTimeout(timer);
+  }
+
   /**
    * Awaits every provider's capability status to leave `pending`/`probing`,
    * or the deadline. Callers use this at boot to avoid the race where a
