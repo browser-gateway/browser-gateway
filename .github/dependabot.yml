@@ -20,7 +20,7 @@ updates:
       - dependency-name: typescript
         update-types: [version-update:semver-major]
       # write-file-atomic 8 requires Node ^22.22.2, above our declared floor,
-      # so taking it would silently drop support for Node 20 and early 22.
+      # so taking it would silently drop support for early Node 22.
       - dependency-name: write-file-atomic
         update-types: [version-update:semver-major]
 

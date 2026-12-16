@@ -7,7 +7,8 @@ on:
     branches: [main]
 
 jobs:
-  test:
+  gates:
+    name: quality gates
     runs-on: ubuntu-latest
 
     steps:
@@ -20,8 +21,74 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
+      - name: Helper catalog is current
+        run: npm run catalog:check
+
       - name: Type check
         run: npm run lint
+
+      - name: ESLint
+        run: npm run lint:eslint
+
+      - name: Duplicate code
+        run: npm run lint:dup
+
+      - name: Unused code and dependencies
+        run: npm run lint:dead
+
+      - name: Public API surface
+        run: npm run api:check
+
+  dashboard:
+    name: dashboard
+    runs-on: ubuntu-latest
+
+    defaults:
+      run:
+        working-directory: web
+
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+
+      - name: Install gateway dependencies
+        working-directory: .
+        run: npm ci
+
+      - name: Build gateway
+        working-directory: .
+        run: npm run build
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Lint
+        run: npm run lint
+
+      - name: Build
+        run: npm run build
+
+  suite:
+    name: tests (node ${{ matrix.node }})
+    runs-on: ubuntu-latest
+
+    strategy:
+      fail-fast: false
+      matrix:
+        node: ["22.12.0", "22", "24"]
+
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: ${{ matrix.node }}
+
+      - name: Install dependencies
+        run: npm ci
 
       # browse-cli and mcp-real-browser spawn dist/server/index.js, so the
       # suite needs compiled output, not just sources.
@@ -30,3 +97,16 @@ jobs:
 
       - name: Run tests
         run: npm run test:run
+
+  # Branch protection requires a check named "test"; this job is that check
+  # and passes only when every job above passed.
+  test:
+    if: always()
+    needs: [gates, dashboard, suite]
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Every job passed
+        run: |
+          echo '${{ toJSON(needs) }}'
+          [ "${{ contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled') || contains(needs.*.result, 'skipped') }}" = "false" ]
