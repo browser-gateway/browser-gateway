@@ -69,10 +69,13 @@ describe("markdown in a Workers bundle", () => {
     expect(typeof (globalThis as { window?: unknown }).window).toBe("undefined");
   });
 
-  it("fails without the Workers entry, which is why Workers must import it", async () => {
+  it("converts pages without the Workers entry, for markdown and for the article alone", async () => {
     const helpers = await workersBundle("without-preload", false);
-    const { content } = await toMarkdown(helpers);
-    expect(content.markdown).toContain("Partial conversion");
+    const { content } = await helpers.extractFormats(PAGE, "https://example.org/page", async () => "", ["markdown", "readability"]);
+    expect(content.markdown).toContain("A **webhook** sends an [HTTP request](https://example.org/http)");
+    expect(content.markdown).toContain("| A | B |");
+    expect(content.readability).toContain("<strong>webhook</strong>");
+    expect(typeof (globalThis as { window?: unknown }).window).toBe("undefined");
   });
 
   it("converts pages in a Worker that turned off the navigator global", async () => {
@@ -96,7 +99,7 @@ describe("markdown in a Workers bundle", () => {
     try {
       const helpers = await workersBundle("not-workers", true);
       const { content } = await toMarkdown(helpers);
-      expect(content.markdown).toContain("Partial conversion");
+      expect(content.markdown).toContain("A **webhook** sends an");
       expect(typeof (globalThis as { window?: unknown }).window).toBe("undefined");
     } finally {
       setNavigator({ userAgent: "Cloudflare-Workers" });

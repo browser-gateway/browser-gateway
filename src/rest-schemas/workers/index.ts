@@ -1,4 +1,4 @@
-/** Import once at the top of a Cloudflare Worker that serves REST markdown, before any request runs. */
+/** Loads the article extractor when a Cloudflare Worker starts. Optional: page formats also work without it. */
 import "./parser-window.js";
 import "defuddle/node";
 import "./parser-window-clear.js";
