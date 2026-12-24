@@ -1,6 +1,6 @@
 /**
  * Server-side REST helpers. The Hono-tied bits live here; the pure content-
- * extraction helpers (Defuddle + linkedom) moved to
+ * extraction helpers are in
  * `src/rest-schemas/helpers.ts` so downstream isomorphic runtimes can reuse them.
  */
 import type { Context } from "hono";

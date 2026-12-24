@@ -1,4 +1,4 @@
-import { Parser } from "htmlparser2";
+import { readTags } from "./read-tags.js";
 
 export interface PageDetails {
   title: string;
@@ -35,50 +35,50 @@ function readHead(html: string): Head {
   let svg = 0;
   let byline: string[] | null = null;
   let bylineDepth = 0;
-  const parser = new Parser(
-    {
-      onopentag(tag, attrs) {
-        if (tag === "svg") svg++;
-        if (tag === "html") head.lang ||= attrs["lang"] ?? attrs["xml:lang"] ?? "";
-        else if (tag === "base") head.base ||= attrs["href"] ?? "";
-        else if (tag === "time" && /^\d{4}-\d{2}/.test(attrs["datetime"] ?? "")) head.time ||= attrs["datetime"]!;
-        else if (tag === "link" && /^(?:shortcut )?icon$/i.test((attrs["rel"] ?? "").trim())) head.icon ||= attrs["href"] ?? "";
-        else if (tag === "meta") {
-          const name = (attrs["property"] ?? attrs["name"] ?? attrs["itemprop"] ?? attrs["http-equiv"] ?? "").toLowerCase();
-          const content = (attrs["content"] ?? "").trim();
-          if (name && content && !head.meta.has(name)) head.meta.set(name, content);
-        }
-        if (byline) bylineDepth++;
-        else if (isByline(tag, attrs)) {
-          byline = [];
-          bylineDepth = 1;
-        }
-        if (capturing || svg > 0 || !CAPTURED.has(tag)) return;
-        if (tag === "script" && !/^application\/ld\+json/i.test(attrs["type"] ?? "")) return;
-        capturing = tag;
-        captured = "";
-      },
-      ontext(text) {
-        if (capturing) captured += text;
-        else if (byline) byline.push(text);
-      },
-      onclosetag(tag) {
-        if (tag === "svg") svg--;
-        if (byline && --bylineDepth === 0) {
-          head.bylines.push(oneLine(byline.join(" ")));
-          byline = null;
-        }
-        if (tag !== capturing) return;
-        capturing = "";
-        if (tag === "title") head.title ||= oneLine(captured);
-        else if (tag === "h1") head.heading ||= oneLine(captured);
-        else head.data.push(...linkedData(captured));
-      },
+  readTags(html, {
+    open(tag, attrs) {
+      if (tag === "svg") svg++;
+      if (tag === "html") head.lang ||= attrs["lang"] ?? attrs["xml:lang"] ?? "";
+      else if (tag === "base") head.base ||= attrs["href"] ?? "";
+      else if (tag === "time" && /^\d{4}-\d{2}/.test(attrs["datetime"] ?? "")) head.time ||= attrs["datetime"]!;
+      else if (tag === "link" && /^(?:shortcut )?icon$/i.test((attrs["rel"] ?? "").trim())) head.icon ||= attrs["href"] ?? "";
+      else if (tag === "meta") {
+        const name = (attrs["property"] ?? attrs["name"] ?? attrs["itemprop"] ?? attrs["http-equiv"] ?? "").toLowerCase();
+        const content = (attrs["content"] ?? "").trim();
+        if (name && content && !head.meta.has(name)) head.meta.set(name, content);
+      }
+      if (byline) bylineDepth++;
+      else if (isByline(tag, attrs)) {
+        byline = [];
+        bylineDepth = 1;
+      }
+      if (capturing || svg > 0 || !CAPTURED.has(tag)) return;
+      if (tag === "script" && !/^application\/ld\+json/i.test(attrs["type"] ?? "")) return;
+      capturing = tag;
+      captured = "";
     },
-    { decodeEntities: true, lowerCaseTags: true, lowerCaseAttributeNames: true },
-  );
-  parser.write(html);
-  parser.end();
+    text(text) {
+      if (capturing) captured += text;
+      else if (byline) byline.push(text);
+    },
+    close(tag) {
+      if (tag === "svg") svg--;
+      if (byline && --bylineDepth === 0) {
+        head.bylines.push(oneLine(byline.join(" ")));
+        byline = null;
+      }
+      if (tag !== capturing) return;
+      capturing = "";
+      if (tag === "title") head.title ||= oneLine(captured);
+      else if (tag === "h1") head.heading ||= oneLine(captured);
+      else head.data.push(...linkedData(captured));
+    },
+    restarted() {
+      svg = 0;
+      capturing = "";
+      byline = null;
+    },
+  });
   return head;
 }
 

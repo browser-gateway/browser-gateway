@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { pageDetails, pageMarkdown } from "../../src/page-text/index.js";
+import { pageArticle, pageDetails, pageMarkdown } from "../../src/page-text/index.js";
 import { extractFormats } from "../../src/rest-schemas/helpers.js";
 
 const URL_READ = "https://docs.example.org/guide/start";
@@ -96,6 +96,112 @@ describe("page text as markdown", () => {
 
   it("reads a page nested far deeper than a browser allows", () => {
     expect(md(`${"<div>".repeat(20_000)}<p>At the bottom</p>`)).toContain("At the bottom");
+  });
+});
+
+describe("page content as clean HTML", () => {
+  const article = (body: string) => pageArticle(page(body), URL_READ);
+
+  it("keeps the same content as markdown, with full addresses", () => {
+    const html = article(ARTICLE);
+    expect(html.startsWith("<h1>Getting started</h1>")).toBe(true);
+    expect(html).toContain('Install the <a href="https://docs.example.org/cli">command line tool</a> and run <code>acme init</code>.');
+    expect(html).toContain("<ol><li>Sign up</li><li>Add a key<ul><li>Read only</li></ul></li></ol>");
+    expect(html).toContain("<pre><code>acme init\n  --name demo</code></pre>");
+    expect(html).toContain("<tr><td>Team</td><td>$4 | month</td></tr>");
+    expect(html).toContain('<img src="https://docs.example.org/a.png" alt="A chart">');
+    for (const furniture of ["Pricing", "Other guides", "Terms", "never shown"]) expect(html).not.toContain(furniture);
+  });
+
+  it("lets nothing through that could run or style", () => {
+    const html = article(`<main><p onclick="steal()" style="color:red" class="x" id="y">Hello <a href="javascript:steal()">there</a> <a href="/ok" onmouseover="steal()">fine</a></p>
+      <img src="data:text/html,x" alt="no"><img src="/i.png" onerror="steal()" alt='"><b>out'><iframe src="/f">frame</iframe><noframes><b>old</b></noframes><svg><path d="M0 0"/></svg><p>1 &lt;script&gt;steal()&lt;/script&gt; 2</p></main>`);
+    expect(html).toBe('<p>Hello there <a href="https://docs.example.org/ok">fine</a></p> <img src="https://docs.example.org/i.png" alt="&quot;&gt;&lt;b&gt;out"><p>1 &lt;script&gt;steal()&lt;/script&gt; 2</p>');
+  });
+
+  it("puts blocks it does not keep on their own lines, and leaves code as written", () => {
+    expect(article(`<main><div>One</div><div>Two</div><pre><div>a  b</div>\n\n  c</pre></main>`)).toBe("One\nTwo\n<pre><code>a  b\n\n  c</code></pre>");
+  });
+});
+
+describe("content that is not plain words", () => {
+  const both = (body: string) => [md(`<main>${body}</main>`), pageArticle(page(`<main>${body}</main>`), URL_READ)];
+
+  it.each([
+    ["an embedded player", `<iframe src="https://play.example.net/embed/abc" title="Demo"></iframe>`, "[Demo](https://play.example.net/embed/abc)", '<a href="https://play.example.net/embed/abc">Demo</a>'],
+    ["a video with its file inside", `<p>Watch</p><video><source src="/v.mp4">No video support</video>`, "Watch\n\n[Video](https://docs.example.org/v.mp4)", '<p>Watch</p><a href="https://docs.example.org/v.mp4">Video</a>'],
+    ["a sound", `<audio src="/a.mp3" aria-label="Episode 1"></audio>`, "[Episode 1](https://docs.example.org/a.mp3)", '<a href="https://docs.example.org/a.mp3">Episode 1</a>'],
+    ["a picture that loads late", `<img src="data:image/gif;base64,R0" data-src="/real.jpg" alt="Late">`, "![Late](https://docs.example.org/real.jpg)", '<img src="https://docs.example.org/real.jpg" alt="Late">'],
+    ["a picture with only a set of sizes", `<img srcset="/s.jpg 1x, /l.jpg 2x" alt="Sizes">`, "![Sizes](https://docs.example.org/s.jpg)", '<img src="https://docs.example.org/s.jpg" alt="Sizes">'],
+    ["a power", `<p>10<sup>6</sup> of H<sub>2</sub>O<sup><a href="#n">[1]</a></sup></p>`, "10<sup>6</sup> of H<sub>2</sub>O[1]", "<p>10<sup>6</sup> of H<sub>2</sub>O<sup>[1]</sup></p>"],
+    ["a formula with its own TeX", `<p><math><semantics><mi>E</mi><annotation encoding="application/x-tex">E = mc^2</annotation></semantics></math></p>`, "$E = mc^2$", "<p>$E = mc^2$</p>"],
+    ["a formula in its label", `<p><math alttext="{\\displaystyle a_{1}}"><mi>a</mi></math></p>`, "$a_{1}$", "<p>$a_{1}$</p>"],
+    ["a formula in parts", `<p><math display="block"><mfrac><mn>1</mn><msqrt><mi>x</mi></msqrt></mfrac><mo>+</mo><msubsup><mi>y</mi><mn>1</mn><mn>2</mn></msubsup></math></p>`, "$$\\frac{1}{\\sqrt{x}} + y_{1}^{2}$$", "<p>$$\\frac{1}{\\sqrt{x}} + y_{1}^{2}$$</p>"],
+  ])("keeps %s", (_, body, markdown, html) => {
+    expect(both(body)).toEqual([markdown, html]);
+  });
+
+  it.each([
+    ["the code", `<pre><code class="hljs language-python">x</code></pre>`, "python"],
+    ["the block", `<pre data-lang="ts">x</pre>`, "ts"],
+    ["a wrapper", `<div class="highlight-python notranslate"><div class="highlight"><pre>x</pre></div></div>`, "python"],
+    ["a source wrapper", `<div class="highlight highlight-source-js"><pre>x</pre></div>`, "js"],
+  ])("names a code block's language from %s", (_, body, lang) => {
+    expect(both(body)).toEqual([`\`\`\`${lang}\nx\n\`\`\``, `<pre><code class="language-${lang}">x</code></pre>`]);
+  });
+
+  it.each([
+    ["no language", `<div class="highlight-default"><pre>x</pre></div>`],
+    ["the page's language", `<div class="lang-en"><div><div><pre>x</pre></div></div></div>`],
+    ["anything but a name", `<pre data-lang='a"><b>'>x</pre>`],
+  ])("does not take %s for a code language", (_, body) => {
+    expect(both(body)).toEqual(["```\nx\n```", "<pre><code>x</code></pre>"]);
+  });
+
+  it("leaves out frames that are not players, videos inside links, and media with no address", () => {
+    expect(both(`<p>Words</p><iframe src="https://ads.example.net/x">frame</iframe><a href="/p">Post <video src="/v.mp4"></video></a><video src="blob:https://x/1"></video>`)).toEqual([
+      "Words\n\n[Post](https://docs.example.org/p)",
+      '<p>Words</p><a href="https://docs.example.org/p">Post </a>',
+    ]);
+  });
+
+  it("marks a code block once, however it nests", () => {
+    expect(both("<pre>a <pre>b</pre></pre>")).toEqual(["```\na b\n```", "<pre><code>a <pre>b</pre></code></pre>"]);
+  });
+
+  it("starts links from the address the page gives", () => {
+    const html = `<html><head><base href="/v2/"></head><body><main><p><a href="guide">Guide</a></p></main></body></html>`;
+    expect([pageMarkdown(html, URL_READ), pageArticle(html, URL_READ)]).toEqual(["[Guide](https://docs.example.org/v2/guide)", '<p><a href="https://docs.example.org/v2/guide">Guide</a></p>']);
+  });
+
+  it.each(["java\nscript:steal()", "\u0001javascript:steal()", "JaVaScRiPt:steal()", "vbscript:steal()", "data:text/html,x", "blob:https://x/1"])("never keeps %j as a link", (href) => {
+    expect(both(`<p><a href="${href}">Click</a></p>`)).toEqual(["Click", "<p>Click</p>"]);
+  });
+});
+
+describe("pages built to be slow", () => {
+  const DEEP = 60_000;
+  it.each([
+    ["nested blocks", "<div>word ".repeat(DEEP)],
+    ["nested unknown tags", "<item><entry>word ".repeat(DEEP)],
+    ["nested tables", "<table><tr><td>word ".repeat(DEEP)],
+    ["nested menus", "<header>word<ul><li><a href='/x'>a</a>".repeat(DEEP)],
+    ["nested code blocks", "<pre><code>word ".repeat(DEEP)],
+    ["nested formulas", "word <math><mfrac><mi>word</mi>".repeat(DEEP)],
+    ["links in a row", "<a href='/x'>word</a>".repeat(DEEP)],
+    ["tables around many blocks", "<table><tr><td>".repeat(160) + "<p>word</p>".repeat(3 * DEEP)],
+  ])("reads %s in steady time and keeps their words", (_, body) => {
+    const started = performance.now();
+    const text = md(`<main>${body}</main>`);
+    const html = pageArticle(page(`<main>${body}</main>`), URL_READ);
+    pageDetails(page(body), URL_READ);
+    expect(performance.now() - started).toBeLessThan(5_000);
+    expect(text).toContain("word");
+    expect(html).toContain("word");
+  }, 60_000);
+
+  it("keeps the words after a very deep stretch", () => {
+    expect(md(`${"<div>".repeat(3_000)}<p>deep words</p>${"</div>".repeat(3_000)}<p>words after it</p>`)).toMatch(/deep words[\s\S]*words after it/);
   });
 });
 

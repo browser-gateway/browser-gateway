@@ -30,7 +30,7 @@ export async function handleContent(
     pageOptionsFromBody(body, c),
     async (page: Page): Promise<ContentData> => {
       const rawHtml = await page.content();
-      const { content, metadata: defuddleMetadata } = await extractFormats(
+      const { content, metadata: pageMetadata } = await extractFormats(
         rawHtml,
         page.url(),
         () => page.evaluate("document.body.innerText") as Promise<string>,
@@ -39,7 +39,7 @@ export async function handleContent(
 
       // If neither markdown nor readability was requested, fall back to a tiny
       // metadata snapshot pulled directly from the page.
-      const metadata: Record<string, unknown> = defuddleMetadata
+      const metadata: Record<string, unknown> = pageMetadata
         ?? (await page.evaluate(`({
           title: document.title,
           description: document.querySelector('meta[name="description"]')?.getAttribute("content") ?? "",
