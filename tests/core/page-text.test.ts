@@ -81,6 +81,15 @@ describe("page text as markdown", () => {
     expect(text).not.toContain("Popup");
   });
 
+  it("keeps links, pictures and table cells whole when their words hold a backslash", () => {
+    const text = md(String.raw`<main><p><a href="/c">Folder C:\</a> and <a href="/d">a\[b]</a></p><p><img src="/p.png" alt="Drive D:\"></p>
+      <table><tr><th>Pattern</th><th>Path</th></tr><tr><td>a\|b</td><td>C:\dir\</td></tr></table></main>`);
+    expect(text).toContain(String.raw`[Folder C:\\](https://docs.example.org/c)`);
+    expect(text).toContain(String.raw`[a\\\[b\]](https://docs.example.org/d)`);
+    expect(text).toContain(String.raw`![Drive D:\\](https://docs.example.org/p.png)`);
+    expect(text).toContain(String.raw`| a\\\|b | C:\dir\ |`);
+  });
+
   it("never turns a script address into a link", () => {
     expect(md(`<p><a href="javascript:alert(1)">Click</a> ${FILLER}</p>`)).not.toContain("javascript:");
   });

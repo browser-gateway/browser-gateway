@@ -181,6 +181,14 @@ function absolute(href: string, base: string): string | null {
 
 const squash = (s: string) => s.replace(/[ \t\r\n\f\u00a0]+/g, " ");
 
+/** Escapes these characters, and any backslashes right before one, which would undo the escape. The end of a link's text counts as its bracket. */
+function escapeFor(text: string, special: string): string {
+  return text.replace(/\\+|[[\]|]/g, (found, at: number) => {
+    if (!found.startsWith("\\")) return special.includes(found) ? `\\${found}` : found;
+    return special.includes(text[at + found.length] ?? "]") ? found + found : found;
+  });
+}
+
 class Writer {
   private readonly base: string;
 
@@ -206,7 +214,7 @@ class Writer {
           const href = absolute(n.attrs["href"] ?? "", this.base);
           // Buttons side by side have no space between them in the page code.
           if (text && /\)\**$/.test(out)) out += " ";
-          out += text && href ? `[${text.replace(/[[\]]/g, "\\$&")}](${href.replace(/\)/g, "%29").replace(/\(/g, "%28")})` : text;
+          out += text && href ? `[${escapeFor(text, "[]")}](${href.replace(/\)/g, "%29").replace(/\(/g, "%28")})` : text;
           break;
         }
         case "b":
@@ -226,7 +234,7 @@ class Writer {
           if (inLink) break;
           const alt = squash(n.attrs["alt"] ?? "").trim();
           const src = absolute(n.attrs["src"] ?? "", this.base);
-          if (alt && src) out += `![${alt.replace(/[[\]]/g, "")}](${src})`;
+          if (alt && src) out += `![${escapeFor(alt.replace(/[[\]]/g, ""), "[]")}](${src})`;
           break;
         }
         default: {
@@ -339,7 +347,7 @@ class Writer {
       return;
     }
     const line = (cells: string[]) => `| ${Array.from({ length: width }, (_, i) => cells[i] ?? "").join(" | ")} |`;
-    const cellText = (c: Element) => tidy(this.inline(c.children)).replace(/\n+/g, " ").replace(/\|/g, "\\|");
+    const cellText = (c: Element) => escapeFor(tidy(this.inline(c.children)).replace(/\n+/g, " "), "|");
     const caption = findAll(el, (e) => e.tag === "caption")[0];
     if (caption) this.blocks(caption.children, out);
     const text = rows.map((r) => r.map(cellText)).filter((r) => r.some(Boolean));
