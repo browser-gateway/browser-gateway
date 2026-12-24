@@ -90,6 +90,48 @@ describe("page text as markdown", () => {
     expect(text).toContain(String.raw`| a\\\|b | C:\dir\ |`);
   });
 
+  it.each([
+    ["a picture that is a link", `<a href="/p"><img src="/p.jpg" alt="Poster"></a>`, "[![Poster](https://docs.example.org/p.jpg)](https://docs.example.org/p)"],
+    ["a picture beside words in a link", `<a href="/p"><img src="/p.jpg" alt="Poster"> See [it]</a>`, String.raw`[![Poster](https://docs.example.org/p.jpg) See \[it\]](https://docs.example.org/p)`],
+    ["two pictures in one link", `<a href="/p"><img src="/1.jpg" alt="One"><b><img src="/2.jpg" alt="Two"></b></a>`, "[![One](https://docs.example.org/1.jpg)**![Two](https://docs.example.org/2.jpg)**](https://docs.example.org/p)"],
+    ["a linked picture with no description", `<a href="/p"><img src="/p.jpg"></a>`, "[![](https://docs.example.org/p.jpg)](https://docs.example.org/p)"],
+    ["a picture with no description", `<p>Figure 1</p><img src="/f.png"><img src="/g.png" alt="">`, "Figure 1\n\n![](https://docs.example.org/f.png)![](https://docs.example.org/g.png)"],
+    ["a picture in a link that goes nowhere", `<a href="#top"><img src="/p.jpg" alt="Poster"></a>`, "![Poster](https://docs.example.org/p.jpg)"],
+    ["brackets in a picture's address", `<img src="/a_(b).jpg" alt="B">`, "![B](https://docs.example.org/a_%28b%29.jpg)"],
+    ["brackets in a link's address", `<a href="/a_(b)">B</a>`, "[B](https://docs.example.org/a_%28b%29)"],
+    ["the name of a linked picture that has no address", `<a href="/p"><img src="data:image/gif;base64,R0" alt="Poster"></a>`, "[Poster](https://docs.example.org/p)"],
+    ["a small icon in a link as its name only", `<a href="/x"><img src="/x.png" width="16" alt="Feed"></a> <a href="/y"><img src="/y.png" height="20" alt="Flag"> Nigeria</a>`, "[Feed](https://docs.example.org/x) [Nigeria](https://docs.example.org/y)"],
+    ["a small picture with a description", `<img src="/x.png" width="16" alt="Feed">`, "![Feed](https://docs.example.org/x.png)"],
+    ["a large picture that states its size", `<img src="/x.png" width="33" height="100%">`, "![](https://docs.example.org/x.png)"],
+  ])("keeps %s", (_, body, expected) => {
+    expect(md(`<main>${body}</main>`)).toBe(expected);
+  });
+
+  it("leaves out icons and tracking dots that have no description", () => {
+    expect(md(`<main><p>Words <img src="/dot.gif" width="1" height="1"><img src="/i.png" width="32"><img src="/j.png" height="0"></p></main>`)).toBe("Words");
+  });
+
+  it("does not mistake a stand-in character on the page for a picture", () => {
+    expect(md(`<main><a href="/p">Before \uFFFC after <img src="/p.jpg" alt="Poster"></a></main>`)).toBe("[Before after ![Poster](https://docs.example.org/p.jpg)](https://docs.example.org/p)");
+    expect(md(`<main><a href="/p"><img src="blob:x" alt="Old \uFFFC poster"></a></main>`)).toBe("[Old poster](https://docs.example.org/p)");
+  });
+
+  it.each([
+    ["a heading", `<a href="/p"><h2>Title</h2></a>`, "## [Title](https://docs.example.org/p)"],
+    ["a card, on its heading", `<a href="/p"><div><img src="/c.jpg" alt="Cover"></div><span>May 4</span><h3>Title</h3><p>About it.</p></a>`, "![Cover](https://docs.example.org/c.jpg)\n\nMay 4\n\n### [Title](https://docs.example.org/p)\n\nAbout it."],
+    ["a card with no heading, on its first words", `<a href="/p"><div><img src="/c.jpg" alt="Cover"></div><div>Title</div><p>About it.</p></a>`, "![Cover](https://docs.example.org/c.jpg)\n\n[Title](https://docs.example.org/p)\n\nAbout it."],
+    ["a card whose heading is empty", `<a href="/p"><h3> </h3><div>Title</div></a>`, "[Title](https://docs.example.org/p)"],
+    ["a card that is only a picture", `<a href="/p"><div> </div><div><img src="/c.jpg" alt="Cover"></div></a>`, "[![Cover](https://docs.example.org/c.jpg)](https://docs.example.org/p)"],
+    ["a card that starts with an icon", `<a href="/p"><div><img src="/i.png" width="16"></div><div><img src="/c.jpg" alt="Cover"></div></a>`, "[![Cover](https://docs.example.org/c.jpg)](https://docs.example.org/p)"],
+    ["cards in a list", `<ul><li><a href="/1"><div>One</div></a></li><li><a href="/2"><h4>Two</h4><p>More</p></a></li></ul>`, "- [One](https://docs.example.org/1)\n- [Two](https://docs.example.org/2)\n  More"],
+    ["a card laid out with a table", `<a href="/p"><table><tr><td>Title</td></tr></table></a>`, "[Title](https://docs.example.org/p)"],
+    ["a card with a link of its own", `<a href="/p"><div><a href="/tag">Tag</a></div><h3>Title</h3></a>`, "[Tag](https://docs.example.org/tag)\n\n### [Title](https://docs.example.org/p)"],
+    ["a card with no heading and a link of its own", `<a href="/p"><div><a href="/tag">Tag</a></div><div>Title</div></a>`, "[Tag](https://docs.example.org/tag)\n\n[Title](https://docs.example.org/p)"],
+    ["one card, and not what follows it", `<a href="/p"><div></div></a><h3>Next</h3>`, "### Next"],
+  ])("keeps the address of a link around %s", (_, body, expected) => {
+    expect(md(`<main>${body}</main>`)).toBe(expected);
+  });
+
   it("never turns a script address into a link", () => {
     expect(md(`<p><a href="javascript:alert(1)">Click</a> ${FILLER}</p>`)).not.toContain("javascript:");
   });
@@ -211,6 +253,9 @@ describe("pages built to be slow", () => {
     ["nested code blocks", "<pre><code>word ".repeat(DEEP)],
     ["nested formulas", "word <math><mfrac><mi>word</mi>".repeat(DEEP)],
     ["links in a row", "<a href='/x'>word</a>".repeat(DEEP)],
+    ["nested cards", "<a href='/x'><div>word ".repeat(DEEP)],
+    ["nested cards with headings", "<a href='/x'><h2>word</h2><div>".repeat(DEEP)],
+    ["pictures in one link", `<a href='/x'>word${"<img src='/p.jpg' alt='word'>".repeat(DEEP)}</a>`],
     ["small blocks in a row", "<div>word</div>".repeat(4 * DEEP)],
     ["quotes around many blocks", "<blockquote>".repeat(160) + "<p>word</p>".repeat(3 * DEEP)],
     ["lists around many blocks", "<ul><li><div>".repeat(160) + "<p>word</p>".repeat(3 * DEEP)],

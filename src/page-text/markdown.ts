@@ -9,6 +9,17 @@ const LONGEST_MARKS = 12;
 /** Quotes and lists nested deeper than this are not indented further: each level adds to every line inside it. */
 const MAX_INDENTS = 12;
 
+/** A picture the page draws smaller than this is an icon or a tracking dot. */
+const SMALLEST_PICTURE_PX = 33;
+/** Holds a picture's place while the words of the link around it are escaped. */
+const PICTURE = "\uFFFC";
+
+/** A link around whole blocks, such as a card, and the part of it that carries the address. */
+interface Card {
+  link: Element;
+  on: "heading" | "words" | "picture";
+}
+
 /** Escapes these characters, and any backslashes right before one, which would undo the escape. The end of a link's text counts as its bracket. */
 function escapeFor(text: string, special: string): string {
   return text.replace(/\\+|[[\]|]/g, (found, at: number) => {
@@ -21,6 +32,7 @@ class Writer {
   private readonly base: string;
   /** How many quotes and lists surround what is being written. */
   private indents = 0;
+  private card: Card | null = null;
 
   constructor(base: string) {
     this.base = base;
@@ -33,8 +45,15 @@ class Writer {
     return result;
   }
 
-  /** One line of running text: links, emphasis, code and images, no blocks. */
-  inline(nodes: Node[], inLink = false): string {
+  private picture(el: Element, inLink: boolean): string {
+    const alt = squash(el.attrs["alt"] ?? "").trim();
+    const src = absolute(el.attrs["src"] ?? "", this.base);
+    if (!src || (isIcon(el) && (inLink || !alt))) return "";
+    return `![${escapeFor(alt.replace(/[[\]]/g, ""), "[]")}](${target(src)})`;
+  }
+
+  /** One line of running text: links, emphasis, code and images, no blocks. Inside a link, pictures are handed over and their places marked. */
+  inline(nodes: Node[], linkPictures?: string[]): string {
     let out = "";
     let last = "";
     const add = (piece: string) => {
@@ -44,20 +63,23 @@ class Writer {
     };
     for (const n of nodes) {
       if (typeof n === "string") {
-        add(squash(n));
+        add(squash(linkPictures ? n.replaceAll(PICTURE, "") : n));
         continue;
       }
-      const inner = () => this.inline(n.children, inLink);
+      const inner = () => this.inline(n.children, linkPictures);
       switch (n.tag) {
         case "br":
           add("\n");
           break;
         case "a": {
-          const text = squash(this.inline(n.children, true)).trim() || imageAlt(n);
+          const pictures: string[] = [];
+          const text = squash(this.inline(n.children, pictures)).trim() || imageAlt(n);
           const href = absolute(n.attrs["href"] ?? "", this.base);
+          let next = 0;
+          const label = (href ? escapeFor(text, "[]") : text).replaceAll(PICTURE, () => pictures[next++] ?? "");
           // Buttons side by side have no space between them in the page code.
           if (text && /\)\**$/.test(last.slice(-LONGEST_MARKS))) add(" ");
-          add(text && href ? `[${escapeFor(text, "[]")}](${href.replace(/\)/g, "%29").replace(/\(/g, "%28")})` : text);
+          add(label && href ? `[${label}](${target(href)})` : label);
           break;
         }
         case "b":
@@ -81,10 +103,9 @@ class Writer {
           break;
         }
         case "img": {
-          if (inLink) break;
-          const alt = squash(n.attrs["alt"] ?? "").trim();
-          const src = absolute(n.attrs["src"] ?? "", this.base);
-          if (alt && src) add(`![${escapeFor(alt.replace(/[[\]]/g, ""), "[]")}](${src})`);
+          const picture = this.picture(n, linkPictures !== undefined);
+          if (picture && linkPictures) linkPictures.push(picture);
+          add(picture && linkPictures ? PICTURE : picture);
           break;
         }
         default: {
@@ -96,10 +117,29 @@ class Writer {
     return out;
   }
 
+  /** Running text, inside the card's link when this is the part that carries it. */
+  private words(nodes: Node[], heading = false): string {
+    const card = this.card;
+    const carries = card !== null
+      && !nodes.some((n) => typeof n !== "string" && holdsLink(n))
+      && (card.on === "picture" || (card.on === "heading" ? heading : nodes.some((n) => textLength(n) > 0)));
+    if (!carries) return tidy(this.inline(nodes));
+    const text = tidy(this.inline([{ ...card.link, children: nodes }]));
+    if (text) this.card = null;
+    return text;
+  }
+
+  private linkedBlocks(link: Element, out: string[]): void {
+    const around = this.card;
+    this.card = { link, on: holdsHeading(link) ? "heading" : textLength(link) > 0 ? "words" : "picture" };
+    this.blocks(link.children, out);
+    this.card = around;
+  }
+
   blocks(nodes: Node[], out: string[]): void {
     let run: Node[] = [];
     const flush = () => {
-      const text = tidy(this.inline(run));
+      const text = this.words(run);
       if (text) out.push(text);
       run = [];
     };
@@ -117,11 +157,14 @@ class Writer {
   private block(el: Element, out: string[]): void {
     const heading = /^h([1-6])$/.exec(el.tag);
     if (heading) {
-      const text = tidy(this.inline(el.children)).replace(/\n+/g, " ").replace(/\*\*/g, "");
+      const text = this.words(el.children, true).replace(/\n+/g, " ").replace(/\*\*/g, "");
       if (text) out.push(`${"#".repeat(Number(heading[1]))} ${text}`);
       return;
     }
     switch (el.tag) {
+      case "a":
+        this.linkedBlocks(el, out);
+        return;
       case "ul":
       case "ol": {
         const list = this.list(el, 0);
@@ -198,7 +241,7 @@ class Writer {
       for (const row of rows) {
         const parts = row.flatMap((c) => [...c.children, " "]);
         if (row.some(laidOut)) this.blocks(parts, out);
-        else out.push(...[tidy(this.inline(parts))].filter(Boolean));
+        else out.push(...[this.words(parts)].filter(Boolean));
       }
       return;
     }
@@ -217,7 +260,16 @@ function laidOut(cell: Element): boolean {
   return findAll(cell, (e) => LAYOUT_TAGS.has(e.tag)).some((e) => textLength(e) > 0);
 }
 
-/** What a link that is only a picture says. */
+/** An address that cannot end the brackets it is written in. */
+function target(address: string): string {
+  return address.replace(/\)/g, "%29").replace(/\(/g, "%28");
+}
+
+function isIcon(el: Element): boolean {
+  return ["width", "height"].some((side) => Number.parseFloat(el.attrs[side] ?? "") < SMALLEST_PICTURE_PX);
+}
+
+/** What a link says when nothing in it can be shown. */
 function imageAlt(el: Element): string {
   return squash(findAll(el, (e) => e.tag === "img").map((e) => e.attrs["alt"] ?? "").join(" ")).trim();
 }
@@ -233,6 +285,9 @@ function tidy(text: string): string {
 }
 
 const holdsBlocks: (el: Element) => boolean = remembered((el) => BLOCKS.has(el.tag) || el.children.some((c) => typeof c !== "string" && holdsBlocks(c)));
+
+const holdsLink: (el: Element) => boolean = remembered((el) => el.tag === "a" || el.children.some((c) => typeof c !== "string" && holdsLink(c)));
+const holdsHeading: (el: Element) => boolean = remembered((el) => (/^h[1-6]$/.test(el.tag) && textLength(el) > 0) || el.children.some((c) => typeof c !== "string" && holdsHeading(c)));
 
 function rawText(el: Element): string {
   return el.children.map((c) => (typeof c === "string" ? c : c.tag === "br" ? "\n" : rawText(c))).join("");
