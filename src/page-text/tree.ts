@@ -30,7 +30,9 @@ export function textLength(node: Node): number {
   return typeof node === "string" ? node.replace(/\s+/g, " ").trim().length : elementTextLength(node);
 }
 
-export function findAll(el: Element, match: (e: Element) => boolean, out: Element[] = []): Element[] {
+export function findAll(el: Element, match: (e: Element) => boolean): Element[];
+export function findAll(el: Element, match: (e: Element) => boolean, out: Node[]): Node[];
+export function findAll(el: Element, match: (e: Element) => boolean, out: Node[] = []): Node[] {
   for (const c of el.children) {
     if (typeof c === "string") continue;
     if (match(c)) out.push(c);

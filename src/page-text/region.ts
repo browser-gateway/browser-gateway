@@ -126,7 +126,7 @@ function withoutFurniture(el: Element, at: Place): Element {
     else if (here.edge && linkMenu(c)) continue;
     else if (!furniture(c, here.content) || holdsMain(c) || holdsArticle(c)) children.push(withoutFurniture(c, here));
     // The page's title often sits in its header: keep the title, not the menu around it.
-    else children.push(...findAll(c, (e) => e.tag === "h1"));
+    else findAll(c, (e) => e.tag === "h1", children);
   }
   return { ...el, children };
 }

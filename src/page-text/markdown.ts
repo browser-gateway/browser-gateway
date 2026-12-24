@@ -6,6 +6,9 @@ const LAYOUT_TAGS = new Set(["table", "div", "ul", "ol", "h1", "h2", "h3", "p", 
 /** A link followed by emphasis marks ends within this many characters. */
 const LONGEST_MARKS = 12;
 
+/** Quotes and lists nested deeper than this are not indented further: each level adds to every line inside it. */
+const MAX_INDENTS = 12;
+
 /** Escapes these characters, and any backslashes right before one, which would undo the escape. The end of a link's text counts as its bracket. */
 function escapeFor(text: string, special: string): string {
   return text.replace(/\\+|[[\]|]/g, (found, at: number) => {
@@ -16,9 +19,18 @@ function escapeFor(text: string, special: string): string {
 
 class Writer {
   private readonly base: string;
+  /** How many quotes and lists surround what is being written. */
+  private indents = 0;
 
   constructor(base: string) {
     this.base = base;
+  }
+
+  private indented<T>(work: () => T): T {
+    this.indents++;
+    const result = work();
+    this.indents--;
+    return result;
   }
 
   /** One line of running text: links, emphasis, code and images, no blocks. */
@@ -123,8 +135,9 @@ class Writer {
       }
       case "blockquote": {
         const inner: string[] = [];
-        this.blocks(el.children, inner);
-        if (inner.length) out.push(inner.join("\n\n").split("\n").map((l) => (l ? `> ${l}` : ">")).join("\n"));
+        this.indented(() => this.blocks(el.children, inner));
+        if (this.indents >= MAX_INDENTS) for (const part of inner) out.push(part);
+        else if (inner.length) out.push(inner.join("\n\n").split("\n").map((l) => (l ? `> ${l}` : ">")).join("\n"));
         return;
       }
       case "table":
@@ -145,7 +158,7 @@ class Writer {
     for (const li of el.children) {
       if (typeof li === "string") continue;
       if (li.tag === "ul" || li.tag === "ol") {
-        const nested = this.list(li, depth + 1);
+        const nested = this.nestedList(li, depth);
         if (nested) lines.push(nested);
         continue;
       }
@@ -156,23 +169,28 @@ class Writer {
         else own.push(c);
       }
       const parts: string[] = [];
-      this.blocks(own, parts);
-      const text = parts.join("\n").replace(/^#+ /gm, "");
-      if (text) lines.push(`${pad}${el.tag === "ol" ? `${n}.` : "-"} ${text.split("\n").join(`\n${pad}  `)}`);
+      this.indented(() => this.blocks(own, parts));
+      const text = parts.map((part) => part.replace(/^#+ /, "")).join("\n");
+      const inside = this.indents < MAX_INDENTS ? text.replace(/\n/g, `\n${pad}  `) : text;
+      if (text) lines.push(`${pad}${el.tag === "ol" ? `${n}.` : "-"} ${inside}`);
       n++;
       for (const sub of nested) {
-        const inner = this.list(sub, depth + 1);
+        const inner = this.nestedList(sub, depth);
         if (inner) lines.push(inner);
       }
     }
     return lines.join("\n");
   }
 
+  private nestedList(el: Element, depth: number): string {
+    return this.indented(() => this.list(el, this.indents < MAX_INDENTS ? depth + 1 : depth));
+  }
+
   /** A grid of cells becomes a table; a table used to lay out the page is read as ordinary blocks. */
   private table(el: Element, out: string[]): void {
     const rows = findAll(el, (e) => e.tag === "tr").map((tr) => tr.children.filter((c): c is Element => typeof c !== "string" && (c.tag === "td" || c.tag === "th")));
     const layout = rows.some((row) => row.some(laidOut));
-    const width = Math.max(0, ...rows.map((r) => r.length));
+    const width = rows.reduce((most, r) => Math.max(most, r.length), 0);
     const headed = rows.some((r) => r.some((c) => c.tag === "th"));
     const cells = rows.flat();
     const sparse = cells.filter((c) => textLength(c) === 0).length > cells.length / 4;

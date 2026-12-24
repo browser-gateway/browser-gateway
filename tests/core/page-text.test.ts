@@ -119,6 +119,10 @@ describe("page content as clean HTML", () => {
     expect(html).toBe('<p>Hello there <a href="https://docs.example.org/ok">fine</a></p> <img src="https://docs.example.org/i.png" alt="&quot;&gt;&lt;b&gt;out"><p>1 &lt;script&gt;steal()&lt;/script&gt; 2</p>');
   });
 
+  it("leaves out tags that hold nothing, keeping the space between words and empty table cells", () => {
+    expect(article("<main><p> </p><div><p></p> </div><p>a<b> </b>b<i></i></p><table><tr><td></td><td>1</td></tr></table></main>")).toBe("<p>a b</p><table><tr><td></td><td>1</td></tr></table>");
+  });
+
   it("puts blocks it does not keep on their own lines, and leaves code as written", () => {
     expect(article(`<main><div>One</div><div>Two</div><pre><div>a  b</div>\n\n  c</pre></main>`)).toBe("One\nTwo\n<pre><code>a  b\n\n  c</code></pre>");
   });
@@ -165,6 +169,14 @@ describe("content that is not plain words", () => {
     ]);
   });
 
+  it("keeps comment lines in code inside a list, and drops heading marks there", () => {
+    expect(md("<main><ul><li><h3>Step</h3><pre># install\nnpm i\n# run</pre></li></ul></main>")).toBe("- Step\n  ```\n  # install\n  npm i\n  # run\n  ```");
+  });
+
+  it("indents ordinary nesting at every level", () => {
+    expect(md("<main><blockquote><p>a</p><blockquote><p>b</p></blockquote></blockquote><ul><li>1<ul><li>2<ul><li>3</li></ul></li></ul></li></ul></main>")).toBe("> a\n>\n> > b\n\n- 1\n  - 2\n    - 3");
+  });
+
   it("marks a code block once, however it nests", () => {
     expect(both("<pre>a <pre>b</pre></pre>")).toEqual(["```\na b\n```", "<pre><code>a <pre>b</pre></code></pre>"]);
   });
@@ -181,6 +193,16 @@ describe("content that is not plain words", () => {
 
 describe("pages built to be slow", () => {
   const DEEP = 60_000;
+  /** A slow page may take this many times as long as an ordinary page of the same size, whatever the machine. */
+  const MOST_TIMES_ORDINARY = 20;
+  const read = (body: string) => {
+    const html = page(`<main>${body}</main>`);
+    const started = performance.now();
+    const answers = [pageMarkdown(html, URL_READ), pageArticle(html, URL_READ)];
+    pageDetails(html, URL_READ);
+    return { answers, ms: performance.now() - started };
+  };
+
   it.each([
     ["nested blocks", "<div>word ".repeat(DEEP)],
     ["nested unknown tags", "<item><entry>word ".repeat(DEEP)],
@@ -189,16 +211,27 @@ describe("pages built to be slow", () => {
     ["nested code blocks", "<pre><code>word ".repeat(DEEP)],
     ["nested formulas", "word <math><mfrac><mi>word</mi>".repeat(DEEP)],
     ["links in a row", "<a href='/x'>word</a>".repeat(DEEP)],
+    ["small blocks in a row", "<div>word</div>".repeat(4 * DEEP)],
+    ["quotes around many blocks", "<blockquote>".repeat(160) + "<p>word</p>".repeat(3 * DEEP)],
+    ["lists around many blocks", "<ul><li><div>".repeat(160) + "<p>word</p>".repeat(3 * DEEP)],
+    ["titles in a page header", `</main><header>${"<h1>word</h1>".repeat(3 * DEEP)}</header>`],
     ["tables around many blocks", "<table><tr><td>".repeat(160) + "<p>word</p>".repeat(3 * DEEP)],
   ])("reads %s in steady time and keeps their words", (_, body) => {
-    const started = performance.now();
-    const text = md(`<main>${body}</main>`);
-    const html = pageArticle(page(`<main>${body}</main>`), URL_READ);
-    pageDetails(page(body), URL_READ);
-    expect(performance.now() - started).toBeLessThan(5_000);
-    expect(text).toContain("word");
-    expect(html).toContain("word");
-  }, 60_000);
+    const paragraph = "<p>word</p>";
+    const ordinary = read(paragraph.repeat(Math.ceil(body.length / paragraph.length)));
+    const slow = read(body);
+    expect(slow.ms / ordinary.ms).toBeLessThan(MOST_TIMES_ORDINARY);
+    for (const answer of slow.answers) expect(answer).toContain("word");
+  }, 120_000);
+
+  it.each([
+    ["quotes", "<blockquote>".repeat(200)],
+    ["lists", "<ul><li><div>".repeat(200)],
+    ["lists in lists", "<ul>".repeat(200)],
+  ])("does not let deep %s blow up the size of the answer", (_, opening) => {
+    const body = `<main>${opening}${"<li>word</li>".repeat(5_000)}</main>`;
+    expect(md(body).length).toBeLessThan(5 * body.length);
+  });
 
   it("keeps the words after a very deep stretch", () => {
     expect(md(`${"<div>".repeat(3_000)}<p>deep words</p>${"</div>".repeat(3_000)}<p>words after it</p>`)).toMatch(/deep words[\s\S]*words after it/);

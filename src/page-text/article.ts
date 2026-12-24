@@ -31,29 +31,67 @@ function attributes(el: Element, base: string): string | null {
   return lang ? `${out} class="language-${encode(lang)}"` : out;
 }
 
-function write(nodes: Node[], base: string, inCode: boolean): string {
-  let out = "";
+/** Takes the spaces off the end of what was written since `from`. */
+function trimEnd(out: string[], from: number): void {
+  while (out.length > from) {
+    const last = out.pop()!.trimEnd();
+    if (!last) continue;
+    out.push(last);
+    return;
+  }
+}
+
+/**
+ * Adds the nodes to `out` in pieces, joined once at the end so that deep and long pages stay fast.
+ * True when it added more than spaces. `edge` is true when no words stand before these on their line.
+ */
+function write(nodes: Node[], base: string, out: string[], inCode: boolean, edge: boolean): boolean {
+  const start = out.length;
+  const lineStart = () => (out.length === start ? edge : out[out.length - 1] === "\n");
+  let wrote = false;
   for (const n of nodes) {
     if (typeof n === "string") {
-      out += encode(inCode ? n : squash(n));
+      const text = inCode ? n : lineStart() ? squash(n).trimStart() : squash(n);
+      if (text) out.push(encode(text));
+      wrote ||= text.trim() !== "";
       continue;
     }
+    const at = out.length;
     const attrs = KEPT.has(n.tag) ? attributes(n, base) : null;
     if (EMPTY_TAGS.has(n.tag)) {
-      if (attrs !== null) out += `<${n.tag}${attrs}>`;
-      continue;
+      if (attrs === null) continue;
+      out.push(`<${n.tag}${attrs}>`);
+      wrote = true;
+    } else if (attrs !== null) {
+      const spaced = !lineStart();
+      out.push(`<${n.tag}${attrs}>`);
+      if (write(n.children, base, out, inCode || n.tag === "pre", false) || n.tag === "td" || n.tag === "th") {
+        out.push(`</${n.tag}>`);
+        wrote = true;
+      } else {
+        const held = out.length > at + 1;
+        out.length = at;
+        if (held && spaced) out.push(" ");
+      }
+    } else if (inCode || !BLOCKS.has(n.tag)) {
+      wrote = write(n.children, base, out, inCode, lineStart()) || wrote;
+    } else {
+      if (out.length > start && !lineStart()) out.push("\n");
+      const inside = write(n.children, base, out, false, true);
+      if (inside) {
+        trimEnd(out, at);
+        out.push("\n");
+        wrote = true;
+      } else out.length = at;
     }
-    const inner = write(n.children, base, inCode || n.tag === "pre");
-    const cell = n.tag === "td" || n.tag === "th";
-    if (attrs !== null && (cell || inner.trim())) out += `<${n.tag}${attrs}>${inner}</${n.tag}>`;
-    else if (inCode || !BLOCKS.has(n.tag)) out += inner;
-    else if (inner.trim()) out += `${out === "" || out.endsWith("\n") ? "" : "\n"}${inner.trim()}\n`;
   }
-  return out;
+  return wrote;
 }
 
 /** The page's main content as clean HTML: the same content as `pageMarkdown`, with full addresses and without scripts, styles, menus and footers. */
 export function pageArticle(html: string, pageUrl: string): string {
   const { content, base } = contentRegion(html, pageUrl);
-  return write(content.children, base, false).trim();
+  const out: string[] = [];
+  write(content.children, base, out, false, true);
+  return out.join("").trim();
 }
